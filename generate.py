@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Regenerate README.md and assets/*.svg from live GitHub data (needs `gh`). `--check` runs the self-check."""
-import json, math, subprocess, sys, textwrap
+import hashlib, json, math, subprocess, sys, textwrap
 import xml.dom.minidom as minidom
 from datetime import datetime
 from html import escape
@@ -8,12 +8,13 @@ from pathlib import Path
 
 USER, NAME = "Horn2208", "Lenny"
 SITE = "https://lenny-portfolio-omega.vercel.app/entwurf-4/"
-REPOS = ["DropShelf", "tod-app", "ilias-sync-unimannheim"]  # public only
+REPOS = ["DropShelf", "tod-app", "ilias-sync-unimannheim", "git-from-scratch"]  # public only
 OVERRIDES = {  # repos without a GitHub description
     "tod-app": "SwiftUI prototype for iOS: groups share songs, rate them and compete on a leaderboard. Runs on demo data.",
     "ilias-sync-unimannheim": "Unofficial Python script that downloads the files of your own ILIAS courses into local folders.",
+    "git-from-scratch": "Git rebuilt in Java to learn how it works: SHA-1 commits, branches and checkout.",
 }
-SUBTITLE = ["Small tools, built in public: a drag-and-drop", "shelf for macOS, a song game for iOS", "and a course file sync."]
+SUBTITLE = ["Small tools, built in public: a drag-and-drop", "shelf for macOS, a song game for iOS, a course", "file sync and a Git rebuilt in Java."]
 ROOT = Path(__file__).parent
 SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"
@@ -23,7 +24,9 @@ DS = {"top": "#262a30", "bottom": "#15181c", "blue": "#2871ed", "sky": "#36b5f7"
 TOD = {"bg": "#121014", "surface": "#1c1a20", "surface2": "#262129", "line": "#37313b", "text": "#f4efe6", "dim": "#a99fac", "plum": "#b3527a", "gold": "#e0b64a", "good": "#5ad1a0"}  # Color+Tokens.swift
 IL = {"bg": "#0a0f0c", "panel": "#111814", "line": "#2a3a30", "text": "#e6f2ea", "dim": "#9db5a6", "green": "#4ade80"}  # chosen
 PF = {"bg": "#fafaf9", "white": "#ffffff", "ink": "#1c1917", "dim": "#57534e", "stone": "#a8a29e", "line": "#e7e5e4", "blue": "#2563eb"}  # live portfolio CSS
-TEXT_PAIRS = [(DS["paper"], DS["top"]), (DS["tray2"], DS["top"]), ("#ffffff", DS["button"]), (DS["bottom"], DS["paper"]),
+GIT = {"top": "#3a160b", "bottom": "#1c0b06", "accent": "#ff5a36", "node": "#b83a1c", "cream": "#fbeee3", "dim": "#d9b3a0", "line": "#7a3a28"}  # chosen
+TEXT_PAIRS = [(GIT["cream"], GIT["top"]), (GIT["dim"], GIT["top"]), (GIT["dim"], GIT["bottom"]), (GIT["bottom"], GIT["accent"]), (GIT["bottom"], GIT["cream"]), ("#ffffff", GIT["node"]),
+              (DS["paper"], DS["top"]), (DS["tray2"], DS["top"]), ("#ffffff", DS["button"]), (DS["bottom"], DS["paper"]),
               (TOD["text"], TOD["bg"]), (TOD["text"], TOD["surface2"]), (TOD["dim"], TOD["surface"]), (TOD["dim"], TOD["bg"]), (TOD["bg"], TOD["gold"]),
               (IL["text"], IL["panel"]), (IL["dim"], IL["panel"]), (IL["text"], IL["bg"]),
               (PF["ink"], PF["bg"]), (PF["dim"], PF["bg"]), ("#ffffff", PF["ink"]), (PF["ink"], IL["green"]), ("#ffffff", "#a8486f"), ("#ffffff", DS["bottom"])]
@@ -309,27 +312,89 @@ def art_clone(r):
     return art, (IL["bg"], IL["panel"], IL["text"], IL["dim"], IL["line"], IL["green"]), css
 
 
-def hub(repos, about):
-    """Full-width portfolio card: text on paper at the left, a constellation of the three projects at the right."""
-    hx, hy = 560, 130
-    nodes = [(420, 64), (718, 72), (566, 214)]
-    colors = [(DS["bottom"], "#fff", DS["blue"]), ("#a8486f", "#fff", TOD["gold"]), (IL["green"], PF["ink"], "#15803d")]
+def art_hash(msg, x, y, start):
+    """A 7-character hash whose digits roll like a counter and settle when its commit appears."""
+    digest = hashlib.sha1(msg.encode()).hexdigest()
+    body, css = "", ""
+    for i, final in enumerate(digest[:7]):
+        roll = [final] + [digest[(i * 5 + k * 3 + 7) % 40] for k in range(5)] + [final]
+        cx = x - 28.8 + i * 9.6
+        body += f'<g class="h{msg}" style="animation-delay:{i * .07 - 4.6:.2f}s">' + "".join(
+            text(f"{cx:.1f}", y + k * 22, c, 16, GIT["cream"], 600, 'text-anchor="middle"', MONO) for k, c in enumerate(roll)) + "</g>"
+    css = (f".h{msg}{{animation:h{msg} 8s infinite}}@keyframes h{msg}{{0%,{start}%{{transform:none;animation-timing-function:cubic-bezier(.2,.7,.2,1)}}"
+           f"{start + 16}%,100%{{transform:translateY(-132px)}}}}")
+    return f'<clipPath id="k{msg}"><rect x="{x - 36}" y="{y - 15}" width="72" height="20"/></clipPath><g clip-path="url(#k{msg})">{body}</g>', css
+
+
+def git_card(r):
+    """Full-width card: the commit graph from the repo's demo (A, B on main, C on feature, checkout moves HEAD)."""
     shape = squircle(2, 2, 826, 256, 28)
     css = entrance(.45) + RIM
+    body = (f'<defs>{vgrad("g", GIT["top"], GIT["bottom"])}<filter id="so" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter></defs>'
+            f'<clipPath id="c"><path d="{shape}"/></clipPath><g clip-path="url(#c)"><rect width="830" height="260" fill="url(#g)"/>'
+            + glow("a", 620, 130, 300, 200, GIT["accent"], .42, "br") + grain(830, 260, .09) + "</g>")
+    for i, line in enumerate([r["name"]]):
+        body += text(34, 66, line, 30, GIT["cream"], 800, 'textLength="236" lengthAdjust="spacingAndGlyphs"')
+    body += "".join(text(34, 104 + i * 25, l, 17, GIT["dim"]) for i, l in enumerate(wrap(r["description"], 30, 4)))
+    body += text(34, 226, "View on GitHub →", 18, GIT["cream"], 700) + text(268, 226, stars(r["stars"]), 16, GIT["dim"], extra='text-anchor="end"')
+
+    main, feature_path = "M390 170H530", "M530 170C595 170 595 80 660 80"
+    art = f'<path d="M530 170H706M660 80H706" stroke="{GIT["line"]}" stroke-width="3" stroke-dasharray="3 9" class="fw"/>'
+    for cls, d, color in [("e1", main, GIT["accent"]), ("e2", feature_path, GIT["cream"])]:
+        art += (f'<path class="{cls}" d="{d}" pathLength="100" fill="none" stroke="{color}" stroke-width="10" stroke-opacity=".5" stroke-dasharray="100 100" filter="url(#so)"/>'
+                f'<path class="{cls}" d="{d}" pathLength="100" fill="none" stroke="{color}" stroke-width="4" stroke-dasharray="100 100" stroke-linecap="round"/>')
+    for cls, msg, x, y, color, start in [("n1", "A", 390, 170, GIT["accent"], 2), ("n2", "B", 530, 170, GIT["accent"], 17), ("n3", "C", 660, 80, GIT["cream"], 40)]:
+        art += group(cls, f'<circle cx="{x}" cy="{y}" r="19" fill="{color}" stroke="{GIT["bottom"]}" stroke-width="4"/>' + text(x, y + 6, msg, 17, GIT["bottom"], 800, 'text-anchor="middle"'))
+        digits, roll = art_hash(msg, x, y + 46, start)
+        art += group("n" + cls[1], digits)
+        css += roll
+    for cls, name, y, color in [("bm", "main", 170, GIT["accent"]), ("bf", "feature", 80, GIT["cream"])]:
+        art += rect(706, y - 17, 94, 34, 11, color) + text(753, y + 5, name, 15, GIT["bottom"], 800, 'text-anchor="middle"', MONO)
+        art += f'<path class="{cls}" d="{squircle(701, y - 22, 104, 44, 15)}" fill="none" stroke="{color}" stroke-width="2"/>'
+    head = (rect(722, 119, 62, 24, 8, GIT["bottom"], f'stroke="{GIT["cream"]}" stroke-width="1.5"') + text(753, 136, "HEAD", 13, GIT["cream"], 800, 'text-anchor="middle"', MONO)
+            + f'<path d="M747 146h12l-6 7z" fill="{GIT["cream"]}"/>')
+    # base position of HEAD is above main; on feature it sits above that pill
+    art += group("hd", head)
+    for cls, name in [("bm", "main"), ("bf", "feature")]:
+        art += text(352, 46, f'checkout("{name}")', 16, GIT["cream"], 600, f'class="t{cls}"' + (' opacity="0"' if cls == "bf" else ""), MONO)
+    body += f'<g clip-path="url(#c)">{art}</g>'
+    body += f'<path d="{shape}" fill="none" stroke="{GIT["line"]}" stroke-width="1.5"/>' + rim(shape, GIT["accent"])
+
+    # one 8s story, started mid-way (-4.6s) so the first frame shows the whole graph
+    t = "8s infinite -4.6s"
+    css += anim("e1", "8s ease-in-out -4.6s infinite", "0%,6%{stroke-dashoffset:100;opacity:0}7%{opacity:1}17%,94%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}")
+    css += anim("e2", "8s ease-in-out -4.6s infinite", "0%,26%{stroke-dashoffset:100;opacity:0}27%{opacity:1}40%,94%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}")
+    for cls, a in [("n1", 1), ("n2", 16), ("n3", 39)]:
+        css += f".{cls}{{{FB}animation:{cls} {t}}}@keyframes {cls}{{0%,{a}%{{transform:scale(.2);opacity:0}}{a + 4}%{{transform:scale(1.2);opacity:1}}{a + 7}%,95%{{transform:none;opacity:1}}100%{{transform:none;opacity:0}}}}"
+    on_feature, on_main = "0%,40%{opacity:0}46%,62%{opacity:1}68%,80%{opacity:0}86%,94%{opacity:1}100%{opacity:0}", "0%,40%{opacity:1}46%,62%{opacity:0}68%,80%{opacity:1}86%,94%{opacity:0}100%{opacity:1}"
+    css += anim("hd", "8s cubic-bezier(.5,0,.2,1) -4.6s infinite", "0%,40%{transform:none}46%,62%{transform:translateY(-90px)}68%,80%{transform:none}86%,94%{transform:translateY(-90px)}100%{transform:none}")
+    css += anim("bf", t, on_feature) + anim("tbf", "8s steps(1) infinite -4.6s", on_feature) + anim("bm", t, on_main) + anim("tbm", "8s steps(1) infinite -4.6s", on_main) + ".bf{opacity:0}"
+    css += anim("fw", "1s linear infinite", "to{stroke-dashoffset:-24}")
+    css += ".br{" + FB + "animation:br 2s ease-in-out infinite}@keyframes br{50%{transform:scale(1.2)}}"
+    return svg(830, 260, f"{r['name']}: {r['description']}", group("in", body), css)
+
+
+def hub(repos, about):
+    """Full-width portfolio card: text on paper at the left, a constellation of the projects at the right."""
+    hx, hy = 563, 130
+    nodes = [(420, 62), (710, 64), (710, 198), (420, 198)]
+    colors = [(DS["bottom"], "#fff", DS["blue"]), ("#a8486f", "#fff", TOD["gold"]), (IL["green"], PF["ink"], "#15803d"), (GIT["node"], "#fff", GIT["accent"])]
+    shape = squircle(2, 2, 826, 256, 28)
+    css = entrance(.55) + RIM
     art = glow("a", hx, hy, 270, 190, TOD["gold"], .22, "br") + glow("b", 790, 220, 190, 150, PF["blue"], .2, "br") + grain(830, 260, .16, 0)
     art += "".join(f'<circle class="rg" style="animation-delay:-{i}s" cx="{hx}" cy="{hy}" r="92" fill="none" stroke="{PF["stone"]}" stroke-width="1.2"/>' for i in range(3))
     for i, ((x, y), (nx, ny)) in enumerate(zip(nodes, nodes[1:] + nodes[:1])):
         art += f'<path class="ln" style="animation-delay:-{i}s" d="M{x} {y}Q{hx + (x + nx - 2 * hx) * .9:.0f} {hy + (y + ny - 2 * hy) * .9:.0f} {nx} {ny}" fill="none" stroke="{PF["ink"]}" stroke-width="1"/>'
     # small ink dots and four-point stars between the big shapes
-    for i, (x, y) in enumerate([(326, 186), (482, 140), (642, 184), (790, 168), (640, 30), (330, 36), (700, 226), (456, 222)]):
+    for i, (x, y) in enumerate([(326, 186), (482, 140), (642, 184), (790, 168), (640, 30), (330, 36), (800, 232), (600, 232)]):
         mark = (f'<path d="M{x} {y - 9}q1 8 9 9q-8 1-9 9q-1-8-9-9q8-1 9-9z" fill="{PF["ink"] if i % 4 else PF["blue"]}"/>' if i % 2
                 else f'<circle cx="{x}" cy="{y}" r="{3 + i % 3}" fill="{PF["ink"]}"/>')
-        art += f'<path d="M{x} {y}L{nodes[i % 3][0]} {nodes[i % 3][1]}" stroke="{PF["stone"]}" stroke-width=".8"/>' + group("sa", mark, -i * .7)
+        art += f'<path d="M{x} {y}L{nodes[i % 4][0]} {nodes[i % 4][1]}" stroke="{PF["stone"]}" stroke-width=".8"/>' + group("sa", mark, -i * .7)
     for i, ((x, y), (_, _, pulse)) in enumerate(zip(nodes, colors)):
         art += f'<path d="M{hx} {hy}L{x} {y}" stroke="{PF["ink"]}" stroke-width="2.5"/><circle class="q{i}" cx="{hx}" cy="{hy}" r="7.5" fill="{pulse}"/>'
         css += f".q{i}{{animation:q{i} 2s ease-in-out -{i * .6}s infinite alternate}}@keyframes q{i}{{to{{transform:translate({x - hx}px,{y - hy}px)}}}}"
     for i, ((x, y), (fill, ink, edge), r) in enumerate(zip(nodes, colors, repos)):
-        art += group("nd", rect(x - 74, y - 22, 148, 44, 16, fill, f'stroke="{edge}" stroke-width="3"')
+        art += group("nd", rect(x - 82, y - 22, 164, 44, 16, fill, f'stroke="{edge}" stroke-width="3"')
                      + text(x, y + 6, r["name"].replace("-unimannheim", ""), 18, ink, 700, 'text-anchor="middle"'), -i * 1.2)
     art += group("h", f'<circle cx="{hx}" cy="{hy}" r="40" fill="{PF["ink"]}" stroke="{PF["blue"]}" stroke-width="4"/>' + text(hx, hy + 8, NAME, 21, weight=800, extra='text-anchor="middle"'))
     body = f'<clipPath id="c"><path d="{shape}"/></clipPath><g clip-path="url(#c)"><rect width="830" height="260" fill="{PF["bg"]}"/>{art}</g>'
@@ -366,7 +431,7 @@ def img(src, href, alt, width):
 
 def build():
     repos = [fetch(n) for n in REPOS]
-    drop, tod, ilias = repos
+    drop, tod, ilias, gitr = repos
     cards = {}
     for key, r, art in [("tod-app", tod, art_songs), ("ilias-sync", ilias, art_clone)]:
         picture, theme, css = art(r)
@@ -375,7 +440,7 @@ def build():
     about = "My portfolio website."
     buttons = [("button-website", "Website", SITE), ("button-repos", "All repositories", f"https://github.com/{USER}?tab=repositories")]
     files = {"header": header(), "link": link_row(), "dropshelf": feature(drop),
-             **{k: v[0] for k, v in cards.items()}, "portfolio": hub(repos, about), **{k: button(label) for k, label, _ in buttons}}
+             **{k: v[0] for k, v in cards.items()}, "git-from-scratch": git_card(gitr), "portfolio": hub(repos, about), **{k: button(label) for k, label, _ in buttons}}
     assets = ROOT / "assets"
     assets.mkdir(exist_ok=True)
     for name, content in files.items():
@@ -396,6 +461,10 @@ def build():
 
 <p align="center">
 {grid}
+</p>
+
+<p align="center">
+{img("git-from-scratch", gitr["url"], f"{gitr['name']}: {gitr['description']} View on GitHub{', ' * bool(gitr['stars'])}{stars(gitr['stars'])}.", "100%")}
 </p>
 
 <p align="center">
@@ -423,7 +492,7 @@ def check():
     lines = wrap(nasty, 20, 3)
     assert len(lines) == 3 and all(len(l) <= 20 for l in lines) and lines[-1].endswith("…")
     r = {"name": "x<&>", "description": nasty, "stars": 1, "languages": ["C<"]}
-    for s in [header(), link_row(), feature(r), card("t<&", nasty, "", ("#000",) * 6, "a", "b", ""), button('<&"')]:
+    for s in [header(), link_row(), feature(r), git_card(r), card("t<&", nasty, "", ("#000",) * 6, "a", "b", ""), button('<&"')]:
         minidom.parseString(s)
     assert squircle(0, 0, 100, 100, 999).count("C") == 12
     print("check ok")
